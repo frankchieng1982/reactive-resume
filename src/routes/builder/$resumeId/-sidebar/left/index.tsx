@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useRef } from "react";
+import { Fragment, useCallback, useEffect, useRef } from "react";
 import { match } from "ts-pattern";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -11,6 +11,8 @@ import { getInitials } from "@/utils/string";
 
 import { BuilderSidebarEdge } from "../../-components/edge";
 import { useBuilderSidebar } from "../../-store/sidebar";
+import { useNavigationStore } from "../../-store/navigation";
+import { useSectionStore } from "../../-store/section";
 import { AwardsSectionBuilder } from "./sections/awards";
 import { BasicsSectionBuilder } from "./sections/basics";
 import { CertificationsSectionBuilder } from "./sections/certifications";
@@ -51,6 +53,26 @@ function getSectionComponent(type: LeftSidebarSection) {
 
 export function BuilderSidebarLeft() {
   const scrollAreaRef = useRef<HTMLDivElement | null>(null);
+  const navigateTo = useNavigationStore((state) => state.navigateTo);
+  const setNavigateTo = useNavigationStore((state) => state.setNavigateTo);
+  const setCollapsed = useSectionStore((state) => state.setCollapsed);
+  const toggleSidebar = useBuilderSidebar((state) => state.toggleSidebar);
+
+  useEffect(() => {
+    if (!navigateTo || !scrollAreaRef.current) return;
+
+    toggleSidebar("left", true);
+
+    setCollapsed(navigateTo, false);
+
+    setTimeout(() => {
+      if (!scrollAreaRef.current) return;
+      const sectionElement = scrollAreaRef.current.querySelector(`#sidebar-${navigateTo}`);
+      sectionElement?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+    }, 100);
+
+    setNavigateTo(null);
+  }, [navigateTo, toggleSidebar, setCollapsed, setNavigateTo]);
 
   return (
     <>

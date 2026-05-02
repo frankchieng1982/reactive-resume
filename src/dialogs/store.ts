@@ -155,6 +155,37 @@ const dialogTypeSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("resume.sections.custom.create"), data: customSectionSchema.optional() }),
   z.object({ type: z.literal("resume.sections.custom.update"), data: customSectionSchema }),
+  z.object({
+    type: z.literal("resume.pre-publish-check"),
+    data: z.object({
+      issues: z.array(
+        z.object({
+          id: z.string(),
+          message: z.string(),
+          section: z.enum([
+            "picture",
+            "basics",
+            "summary",
+            "profiles",
+            "experience",
+            "education",
+            "projects",
+            "skills",
+            "languages",
+            "interests",
+            "awards",
+            "certifications",
+            "publications",
+            "volunteer",
+            "references",
+            "custom",
+          ]),
+          field: z.string().optional(),
+        }),
+      ),
+      onContinue: z.function(),
+    }),
+  }),
 ]);
 
 type DialogSchema = z.infer<typeof dialogTypeSchema>;
