@@ -4,11 +4,12 @@ import { ORPCError } from "@orpc/client";
 import { ClipboardIcon, LockSimpleIcon, LockSimpleOpenIcon } from "@phosphor-icons/react";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { useCopyToClipboard } from "usehooks-ts";
 
 import { Button } from "@/components/ui/button";
+import { useDialogStore } from "@/dialogs/store";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -16,6 +17,7 @@ import { useConfirm } from "@/hooks/use-confirm";
 import { usePrompt } from "@/hooks/use-prompt";
 import { authClient } from "@/integrations/auth/client";
 import { orpc } from "@/integrations/orpc/client";
+import { validateResumeBeforePublish } from "@/utils/resume/validation";
 
 import { SectionBase } from "../shared/section-base";
 
@@ -25,6 +27,8 @@ export function SharingSectionBuilder() {
   const [_, copyToClipboard] = useCopyToClipboard();
   const { data: session } = authClient.useSession();
   const params = useParams({ from: "/builder/$resumeId" });
+  const openDialog = useDialogStore((state) => state.openDialog);
+  const pendingActionRef = useRef<(() => void) | null>(null);
 
   const { mutateAsync: updateResume } = useMutation(orpc.resume.update.mutationOptions());
   const { mutateAsync: setPassword } = useMutation(orpc.resume.setPassword.mutationOptions());
@@ -36,6 +40,26 @@ export function SharingSectionBuilder() {
     return `${window.location.origin}/${session.user.username}/${resume.slug}`;
   }, [session, resume]);
 
+  const performAction = useCallback(
+    (action: () => void) => {
+      const validation = validateResumeBeforePublish(resume.data);
+
+      if (validation.isValid) {
+        action();
+      } else {
+        pendingActionRef.current = action;
+        openDialog("resume.pre-publish-check", {
+          issues: validation.issues,
+          onContinue: () => {
+            pendingActionRef.current?.();
+            pendingActionRef.current = null;
+          },
+        });
+      }
+    },
+    [resume.data, openDialog],
+  );
+
   const onCopyUrl = useCallback(async () => {
     await copyToClipboard(publicUrl);
     toast.success(t`A link to your resume has been copied to clipboard.`);
@@ -43,14 +67,25 @@ export function SharingSectionBuilder() {
 
   const onTogglePublic = useCallback(
     async (checked: boolean) => {
-      try {
-        await updateResume({ id: resume.id, isPublic: checked });
-      } catch (error) {
-        const message = error instanceof ORPCError ? error.message : t`Something went wrong. Please try again.`;
-        toast.error(message);
+      if (checked) {
+        performAction(async () => {
+          try {
+            await updateResume({ id: resume.id, isPublic: checked });
+          } catch (error) {
+            const message = error instanceof ORPCError ? error.message : t`Something went wrong. Please try again.`;
+            toast.error(message);
+          }
+        });
+      } else {
+        try {
+          await updateResume({ id: resume.id, isPublic: checked });
+        } catch (error) {
+          const message = error instanceof ORPCError ? error.message : t`Something went wrong. Please try again.`;
+          toast.error(message);
+        }
       }
     },
-    [resume.id, updateResume],
+    [resume.id, updateResume, performAction],
   );
 
   const onSetPassword = useCallback(async () => {

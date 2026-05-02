@@ -2,58 +2,88 @@ import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { CircleNotchIcon, FileDocIcon, FileJsIcon, FilePdfIcon } from "@phosphor-icons/react";
 import { useMutation } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { toast } from "sonner";
 
 import { useResumeStore } from "@/components/resume/store/resume";
 import { Button } from "@/components/ui/button";
+import { useDialogStore } from "@/dialogs/store";
 import { orpc } from "@/integrations/orpc/client";
 import { downloadFromUrl, downloadWithAnchor, generateFilename } from "@/utils/file";
 import { buildDocx } from "@/utils/resume/docx";
+import { validateResumeBeforePublish } from "@/utils/resume/validation";
 
 import { SectionBase } from "../shared/section-base";
 
 export function ExportSectionBuilder() {
   const resume = useResumeStore((state) => state.resume);
+  const openDialog = useDialogStore((state) => state.openDialog);
+  const pendingActionRef = useRef<(() => void) | null>(null);
 
   const { mutateAsync: printResumeAsPDF, isPending: isPrinting } = useMutation(
     orpc.printer.printResumeAsPDF.mutationOptions(),
   );
 
-  const onDownloadJSON = useCallback(() => {
-    const filename = generateFilename(resume.name, "json");
-    const jsonString = JSON.stringify(resume.data, null, 2);
-    const blob = new Blob([jsonString], { type: "application/json" });
+  const performAction = useCallback(
+    (action: () => void) => {
+      const validation = validateResumeBeforePublish(resume.data);
 
-    downloadWithAnchor(blob, filename);
-  }, [resume]);
+      if (validation.isValid) {
+        action();
+      } else {
+        pendingActionRef.current = action;
+        openDialog("resume.pre-publish-check", {
+          issues: validation.issues,
+          onContinue: () => {
+            pendingActionRef.current?.();
+            pendingActionRef.current = null;
+          },
+        });
+      }
+    },
+    [resume.data, openDialog],
+  );
+
+  const onDownloadJSON = useCallback(() => {
+    performAction(() => {
+      const filename = generateFilename(resume.name, "json");
+      const jsonString = JSON.stringify(resume.data, null, 2);
+      const blob = new Blob([jsonString], { type: "application/json" });
+
+      downloadWithAnchor(blob, filename);
+    });
+  }, [resume, performAction]);
 
   const onDownloadDOCX = useCallback(async () => {
-    const filename = generateFilename(resume.name, "docx");
+    performAction(async () => {
+      const filename = generateFilename(resume.name, "docx");
 
-    try {
-      const blob = await buildDocx(resume.data);
-      downloadWithAnchor(blob, filename);
-    } catch {
-      toast.error(t`There was a problem while generating the DOCX, please try again.`);
-    }
-  }, [resume]);
+      try {
+        const blob = await buildDocx(resume.data);
+        downloadWithAnchor(blob, filename);
+      } catch {
+        toast.error(t`There was a problem while generating the DOCX, please try again.`);
+      }
+    });
+  }, [resume, performAction]);
 
   const onDownloadPDF = useCallback(async () => {
-    const filename = generateFilename(resume.name, "pdf");
-    const toastId = toast.loading(t`Please wait while your PDF is being generated...`, {
-      description: t`This may take a while depending on the server capacity. Please do not close the window or refresh the page.`,
-    });
+    performAction(async () => {
+      const filename = generateFilename(resume.name, "pdf");
+      const toastId = toast.loading(t`Please wait while your PDF is being generated...`, {
+        description: t`This may take a while depending on the server capacity. Please do not close the window or refresh the page.`,
+      });
 
-    try {
-      const { url } = await printResumeAsPDF({ id: resume.id });
-      await downloadFromUrl(url, filename);
-    } catch {
-      toast.error(t`There was a problem while generating the PDF, please try again in some time.`);
-    } finally {
-      toast.dismiss(toastId);
-    }
-  }, [resume, printResumeAsPDF]);
+      try {
+        const { url } = await printResumeAsPDF({ id: resume.id });
+        await downloadFromUrl(url, filename);
+      } catch {
+        toast.error(t`There was a problem while generating the PDF, please try again in some time.`);
+      } finally {
+        toast.dismiss(toastId);
+      }
+    });
+  }, [resume, printResumeAsPDF, performAction]);
 
   return (
     <SectionBase type="export" className="space-y-4">
